@@ -1,0 +1,115 @@
+# =============================================================
+# CI Pipeline — Terraform Module Validation
+# Author: Kiran S | AU Technology Consulting
+# Runs on every PR: format, validate, security scan
+# =============================================================
+name: CI — Terraform Module Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  format:
+    name: Terraform Format Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.6
+      - name: Check formatting
+        run: |
+          terraform fmt -check -recursive -diff
+          echo "All Terraform files are properly formatted"
+
+  validate:
+    name: Validate All Modules
+    runs-on: ubuntu-latest
+    needs: format
+    strategy:
+      matrix:
+        module:
+          - vpc
+          - s3-secure
+          - alb
+          - irsa
+          - rds-multi-az
+          - eks-cluster
+          - karpenter
+          - asg
+          - efs
+          - security-group
+          - nat-gateway
+          - vpc-endpoints
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.6
+      - name: Validate ${{ matrix.module }}
+        run: |
+          cd modules/${{ matrix.module }}
+          terraform init -backend=false
+          terraform validate
+          echo "${{ matrix.module }} validation passed"
+
+  security-scan:
+    name: Security Scan — Checkov
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: modules/
+          framework: terraform
+          output_format: cli,sarif
+          output_file_path: console,checkov.sarif
+          soft_fail: false
+          skip_check: >
+            CKV_AWS_79,
+            CKV_AWS_144,
+            CKV_AWS_145
+
+      - name: Upload results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov.sarif
+
+  secret-scan:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docs-check:
+    name: Verify All Modules Have README
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check READMEs exist
+        run: |
+          missing=0
+          for module in modules/*/; do
+            if [ ! -f "${module}README.md" ]; then
+              echo "MISSING README: ${module}"
+              missing=$((missing + 1))
+            else
+              echo "OK: ${module}README.md"
+            fi
+          done
+          if [ $missing -gt 0 ]; then
+            echo "$missing modules are missing README files"
+            exit 1
+          fi
+          echo "All modules have documentation"

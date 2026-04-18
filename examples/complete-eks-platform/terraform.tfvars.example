@@ -1,0 +1,5 @@
+# Copy this file to terraform.tfvars and fill in values
+# NEVER commit terraform.tfvars to Git
+
+# certificate_arn = "arn:aws:acm:ap-south-1:123456789:certificate/xxx"
+# db_password     = "retrieve-from-vault-or-secrets-manager"
